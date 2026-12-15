@@ -25,22 +25,23 @@ export class SequelizeAuthorizationRepository
     tenantId: number,
     query: AuthorizationQuerystring,
   ): Promise<Authorization[]> {
-    return await super.readAllByQuery(tenantId, this._constructQuery(query));
+    return await super.readAllByQuery(tenantId, this._constructQuery(tenantId, query));
   }
 
   async readOnlyOneByQuerystring(
     tenantId: number,
     query: AuthorizationQuerystring,
   ): Promise<Authorization | undefined> {
-    return await super.readOnlyOneByQuery(tenantId, this._constructQuery(query));
+    return await super.readOnlyOneByQuery(tenantId, this._constructQuery(tenantId, query));
   }
 
   /**
    * Private Methods
    */
 
-  private _constructQuery(queryParams: AuthorizationQuerystring): object {
-    const where: any = {};
+  private _constructQuery(tenantId: number, queryParams: AuthorizationQuerystring): object {
+    // Ohne den Kunden in der Bedingung gilt eine Kennung bei allen Kunden, nicht nur bei dem, dem sie gehört (#404).
+    const where: any = { tenantId };
     if (queryParams.idToken) {
       where.idToken = queryParams.idToken;
     }

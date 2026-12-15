@@ -81,6 +81,8 @@ export class SequelizeLocalAuthListRepository
     for (const authData of localAuthorizationList ?? []) {
       const auth = await Authorization.findOne({
         where: {
+          // Dieselbe Kennung kann bei mehreren Kunden stehen (#404): nur die des eigenen Kunden zählt.
+          tenantId,
           idToken: authData.idToken.idToken,
           idTokenType: AuthorizationMapper.fromIdTokenEnumType(authData.idToken.type),
         },
@@ -94,6 +96,7 @@ export class SequelizeLocalAuthListRepository
       if (authData.idTokenInfo?.groupIdToken) {
         const groupAuth = await Authorization.findOne({
           where: {
+            tenantId,
             idToken: authData.idTokenInfo.groupIdToken.idToken,
             idTokenType: AuthorizationMapper.fromIdTokenEnumType(
               authData.idTokenInfo.groupIdToken.type,
