@@ -114,6 +114,8 @@ export class Authorization extends Model implements AuthorizationDto {
     allowNull: false,
     onUpdate: 'CASCADE',
     onDelete: 'RESTRICT',
+    // Eine Kennung gehört zu einem Kunden: dieselbe Karte darf bei zwei Kunden stehen, aber nicht zweimal bei einem.
+    unique: 'idToken_type',
   })
   declare tenantId: number;
 

@@ -81,6 +81,8 @@ export class SequelizeLocalAuthListRepository
     for (const authData of localAuthorizationList ?? []) {
       const auth = await Authorization.findOne({
         where: {
+          // Dieselbe Kennung kann bei mehreren Kunden stehen (#404): nur die des eigenen Kunden zählt.
+          tenantId,
           idToken: authData.idToken.idToken,
           idTokenType: AuthorizationMapper.fromIdTokenEnumType(authData.idToken.type),
         },
@@ -94,6 +96,7 @@ export class SequelizeLocalAuthListRepository
       if (authData.idTokenInfo?.groupIdToken) {
         const groupAuth = await Authorization.findOne({
           where: {
+            tenantId,
             idToken: authData.idTokenInfo.groupIdToken.idToken,
             idTokenType: AuthorizationMapper.fromIdTokenEnumType(
               authData.idTokenInfo.groupIdToken.type,
@@ -112,13 +115,25 @@ export class SequelizeLocalAuthListRepository
           );
         }
       }
-      // No longer create IdTokenInfo, just use Authorization fields
-      const { id, ...authorizationFields } = auth;
+      // Felder einzeln übernehmen: Die Attribute einer Sequelize-Instanz sind Getter am Prototyp, ein Spread
+      // (`...auth`) kopiert nur deren Interna, und der Eintrag der lokalen Liste bliebe ohne Kennung.
       const localListAuthorization = await this.localListAuthorization.create(
         tenantId,
         LocalListAuthorization.build({
-          ...authorizationFields,
-          authorizationId: id,
+          tenantId,
+          authorizationId: auth.id,
+          idToken: auth.idToken,
+          idTokenType: auth.idTokenType,
+          status: auth.status,
+          allowedConnectorTypes: auth.allowedConnectorTypes,
+          disallowedEvseIdPrefixes: auth.disallowedEvseIdPrefixes,
+          additionalInfo: auth.additionalInfo,
+          cacheExpiryDateTime: auth.cacheExpiryDateTime,
+          chargingPriority: auth.chargingPriority,
+          language1: auth.language1,
+          language2: auth.language2,
+          personalMessage: auth.personalMessage,
+          groupAuthorizationId: auth.groupAuthorizationId,
         }),
       );
       await SendLocalListAuthorization.create({
