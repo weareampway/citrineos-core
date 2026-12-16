@@ -42,6 +42,12 @@ export default {
       await queryInterface.sequelize.query(`SET LOCAL lock_timeout = '${LOCK_TIMEOUT}';`, {
         transaction,
       });
+      // Wurde die Tabelle per `sequelize.sync()` angelegt, ist `idToken_type` eine Constraint statt eines Index,
+      // und `DROP INDEX` allein bräche ab.
+      await queryInterface.sequelize.query(
+        `ALTER TABLE "Authorizations" DROP CONSTRAINT IF EXISTS "${OLD_INDEX}";`,
+        { transaction },
+      );
       await queryInterface.sequelize.query(`DROP INDEX IF EXISTS "${OLD_INDEX}";`, { transaction });
       await queryInterface.sequelize.query(
         `CREATE UNIQUE INDEX IF NOT EXISTS "${NEW_INDEX}"
@@ -61,7 +67,9 @@ export default {
       const selectList = columns.map((c) => `source."${c.column_name}"`).join(', ');
 
       for (const token of SHARED_TOKENS) {
-        // Je Kunde, bei dem es den Token noch nicht gibt. Wer ihn schon hat, behält seinen Eintrag.
+        // Je Kunde, bei dem es den Token noch nicht gibt. Wer ihn schon hat, behält seinen Eintrag, auch mit einem
+        // anderen Typ: OCPP 1.6 sucht ohne Typ, eine zweite Zeile machte die Kennung dort mehrdeutig („Too many
+        // authorizations“).
         await queryInterface.sequelize.query(
           `INSERT INTO "Authorizations" ("tenantId", ${columnList})
            SELECT tenant."id", ${selectList}
@@ -76,7 +84,6 @@ export default {
               SELECT 1 FROM "Authorizations" existing
                WHERE existing."tenantId" = tenant."id"
                  AND existing."idToken" = :token
-                 AND existing."idTokenType" IS NOT DISTINCT FROM source."idTokenType"
             );`,
           { transaction, replacements: { token } },
         );
@@ -106,6 +113,14 @@ export default {
             AND array_length(c.conkey, 1) = 1`,
         { transaction },
       )) as [{ table_name: string; column_name: string }[], unknown];
+      // Doppelt ist, was beim alten Index zusammenstößt: gleiche Kennung und gleicher Typ. Einträge ohne Typ (NULL)
+      // stoßen dort nicht zusammen und bleiben stehen, wie vor `up`. Ausnahme sind die Token, die `up` je Kunde kopiert
+      // hat: Von ihnen darf es auch ohne Typ nur einen Eintrag geben, sonst findet der alte Code mehrere.
+      const sameOldKey = `kept."idToken" = duplicate."idToken"
+        AND (kept."idTokenType" = duplicate."idTokenType"
+             OR (kept."idTokenType" IS NULL AND duplicate."idTokenType" IS NULL
+                 AND duplicate."idToken" IN (:sharedTokens)))`;
+      const replacements = { sharedTokens: SHARED_TOKENS };
       for (const reference of references) {
         await queryInterface.sequelize.query(
           `UPDATE ${reference.table_name} AS referrer
@@ -113,22 +128,20 @@ export default {
              FROM (
                SELECT duplicate."id" AS duplicate_id,
                       (SELECT MIN(kept."id") FROM "Authorizations" kept
-                        WHERE kept."idToken" = duplicate."idToken"
-                          AND kept."idTokenType" IS NOT DISTINCT FROM duplicate."idTokenType") AS kept_id
+                        WHERE ${sameOldKey}) AS kept_id
                  FROM "Authorizations" duplicate
              ) mapping
             WHERE referrer."${reference.column_name}" = mapping.duplicate_id
               AND mapping.kept_id < mapping.duplicate_id;`,
-          { transaction },
+          { transaction, replacements },
         );
       }
       await queryInterface.sequelize.query(
         `DELETE FROM "Authorizations" duplicate
           USING "Authorizations" kept
-          WHERE duplicate."idToken" = kept."idToken"
-            AND duplicate."idTokenType" IS NOT DISTINCT FROM kept."idTokenType"
+          WHERE ${sameOldKey}
             AND duplicate."id" > kept."id";`,
-        { transaction },
+        { transaction, replacements },
       );
       await queryInterface.sequelize.query(`DROP INDEX IF EXISTS "${NEW_INDEX}";`, { transaction });
       await queryInterface.sequelize.query(

@@ -69,4 +69,14 @@ describe('SequelizeAuthorizationRepository', () => {
     expect(findAll).toHaveBeenNthCalledWith(1, { where: { tenantId: 1, idToken: 'shared' } });
     expect(findAll).toHaveBeenNthCalledWith(2, { where: { tenantId: 2, idToken: 'shared' } });
   });
+
+  // Ein leeres idTag (OCPP 1.6 erlaubt es) darf nicht auf jede Zeile des Kunden passen: Bei einem Kunden mit nur
+  // einem Eintrag gälte es sonst als dessen Karte.
+  it('keeps an empty token in the condition instead of matching every authorization of the tenant', async () => {
+    await repository.readAllByQuerystring(4, { idToken: '', type: null });
+    await repository.readOnlyOneByQuerystring(4, { idToken: '', type: null });
+
+    expect(findAll).toHaveBeenNthCalledWith(1, { where: { tenantId: 4, idToken: '' } });
+    expect(findAll).toHaveBeenNthCalledWith(2, { where: { tenantId: 4, idToken: '' } });
+  });
 });
